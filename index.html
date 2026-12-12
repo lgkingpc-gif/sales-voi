@@ -1,0 +1,1364 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="스마트영업일지" />
+  <title>스마트 영업 상담일지 | AI 음성 자동 요약</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Pretendard Font for clean Korean typography -->
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+
+  <style>
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+
+    /* Pulse ring animation for active recording */
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); opacity: 0.7; }
+      70% { transform: scale(1.35); opacity: 0; }
+      100% { transform: scale(1.35); opacity: 0; }
+    }
+    .animate-pulse-ring {
+      animation: pulse-ring 1.6s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+
+    /* Safe area padding for iOS notch / home bar */
+    .pb-safe {
+      padding-bottom: env(safe-area-inset-bottom, 1rem);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed top-4 right-4 left-4 md:left-auto md:w-96 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- PWA Install Banner (Dismissible) -->
+  <div id="pwa-banner" class="hidden bg-slate-900 text-white px-4 py-2.5 text-xs flex items-center justify-between gap-3 border-b border-slate-800">
+    <div class="flex items-center gap-2">
+      <span class="bg-emerald-500/20 text-emerald-400 p-1.5 rounded-lg">
+        <i data-lucide="smartphone" class="w-4 h-4"></i>
+      </span>
+      <span>휴대폰 브라우저 메뉴에서 <strong>'홈 화면에 추가'</strong>를 누르면 일반 앱처럼 바로 실행됩니다.</span>
+    </div>
+    <button onclick="dismissPwaBanner()" class="text-slate-400 hover:text-white p-1 shrink-0" aria-label="닫기">
+      <i data-lucide="x" class="w-4 h-4"></i>
+    </button>
+  </div>
+
+  <!-- ==================== 1. LOGIN / ONBOARDING SCREEN ==================== -->
+  <div id="auth-screen" class="flex-1 flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
+    <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200/60">
+      <div class="p-8 text-center bg-slate-50 border-b border-slate-100">
+        <div class="w-16 h-16 bg-emerald-600 text-white rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-emerald-600/25">
+          <i data-lucide="mic" class="w-8 h-8"></i>
+        </div>
+        <span class="inline-block px-3 py-1 bg-emerald-50 text-emerald-700 text-xs font-semibold rounded-full mb-2">
+          영업본부 전용 AI 업무 자동화
+        </span>
+        <h1 class="text-2xl font-bold text-slate-900 tracking-tight">스마트 영업 상담일지</h1>
+        <p class="text-sm text-slate-500 mt-1.5 leading-relaxed">
+          상담 직후 녹음만 하세요.<br/>음성 보관부터 7대 핵심 항목 요약까지 자동 완성됩니다.
+        </p>
+      </div>
+
+      <div class="p-6 space-y-4">
+        <!-- Google Sign-In Button -->
+        <button id="btn-google-login" onclick="handleGoogleLogin()" class="w-full flex items-center justify-center gap-3 bg-white hover:bg-slate-50 text-slate-800 font-semibold py-3.5 px-4 rounded-xl border-2 border-slate-200 transition-all shadow-sm active:scale-[0.99]">
+          <svg class="w-5 h-5" viewBox="0 0 24 24">
+            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+            <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+          </svg>
+          <span>Google 계정으로 로그인</span>
+        </button>
+
+        <div class="relative flex py-1 items-center">
+          <div class="flex-grow border-t border-slate-200"></div>
+          <span class="flex-shrink mx-3 text-xs text-slate-400">또는 즉시 체험하기</span>
+          <div class="flex-grow border-t border-slate-200"></div>
+        </div>
+
+        <!-- Instant Demo Login Buttons -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <button onclick="enterDemoMode('rep')" class="flex flex-col items-center justify-center p-3 rounded-xl bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 transition-all text-left group">
+            <span class="text-xs font-bold text-slate-800 group-hover:text-emerald-700 flex items-center gap-1">
+              <i data-lucide="user-check" class="w-3.5 h-3.5 text-emerald-600"></i> 영업사원 체험
+            </span>
+            <span class="text-[11px] text-slate-500 mt-0.5">녹음·자동요약 테스트</span>
+          </button>
+          <button onclick="enterDemoMode('admin')" class="flex flex-col items-center justify-center p-3 rounded-xl bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 transition-all text-left group">
+            <span class="text-xs font-bold text-slate-800 group-hover:text-indigo-700 flex items-center gap-1">
+              <i data-lucide="shield-check" class="w-3.5 h-3.5 text-indigo-600"></i> 관리자 체험
+            </span>
+            <span class="text-[11px] text-slate-500 mt-0.5">전체 사원 열람·음성청취</span>
+          </button>
+        </div>
+
+        <!-- API & Firebase Setup Button -->
+        <div class="pt-2 text-center">
+          <button onclick="openSettingsModal()" class="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 font-medium underline underline-offset-4">
+            <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+            구글 클라우드(Firebase) & Gemini API 키 연결 설정
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 2. MAIN APPLICATION SHELL ==================== -->
+  <div id="app-shell" class="hidden flex-1 flex flex-col max-w-6xl w-full mx-auto">
+
+    <!-- Top Navigation Header -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 bg-emerald-600 text-white rounded-xl flex items-center justify-center shadow-sm">
+          <i data-lucide="mic" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <h1 class="font-bold text-slate-900 text-base leading-none">스마트 영업 상담일지</h1>
+            <span id="connection-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+              체험 모드
+            </span>
+          </div>
+          <p id="user-greeting" class="text-xs text-slate-500 mt-0.5">김영업 대리 · 영업1팀</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <!-- Role Switcher (For easy testing & admin toggling) -->
+        <button id="btn-role-toggle" onclick="toggleRoleView()" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1.5 transition">
+          <i data-lucide="repeat" class="w-3.5 h-3.5"></i>
+          <span id="role-toggle-label">관리자 화면 전환</span>
+        </button>
+
+        <button onclick="openSettingsModal()" class="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition" title="클라우드 및 AI 설정">
+          <i data-lucide="settings" class="w-5 h-5"></i>
+        </button>
+
+        <button onclick="handleLogout()" class="p-2 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition" title="로그아웃">
+          <i data-lucide="log-out" class="w-5 h-5"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav class="bg-white border-b border-slate-200 px-4 flex gap-6 text-sm font-semibold">
+      <button id="tab-record" onclick="switchTab('record')" class="py-3 border-b-2 border-emerald-600 text-emerald-700 flex items-center gap-1.5 transition">
+        <i data-lucide="mic" class="w-4 h-4"></i> 상담 녹음하기
+      </button>
+      <button id="tab-my-logs" onclick="switchTab('my-logs')" class="py-3 border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-1.5 transition">
+        <i data-lucide="file-text" class="w-4 h-4"></i> 내 상담일지
+        <span id="my-log-count" class="text-xs bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded-full">0</span>
+      </button>
+      <button id="tab-admin" onclick="switchTab('admin')" class="py-3 border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-1.5 transition">
+        <i data-lucide="layout-dashboard" class="w-4 h-4"></i> 관리자 전체열람
+        <span id="all-log-count" class="text-xs bg-indigo-50 text-indigo-700 px-1.5 py-0.2 rounded-full">0</span>
+      </button>
+    </nav>
+
+    <!-- ==================== TAB A: RECORDING VIEW (SALES REP) ==================== -->
+    <main id="view-record" class="flex-1 p-4 md:p-6 max-w-2xl w-full mx-auto space-y-5 pb-24">
+      <!-- Pre-record Optional Client Input -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 space-y-3">
+        <div class="flex items-center justify-between">
+          <label for="input-client-hint" class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+            <i data-lucide="building-2" class="w-4 h-4 text-emerald-600"></i>
+            거래처(업체)명 사전 입력 <span class="text-slate-400 font-normal">(선택사항 - 비워두면 녹음 내용에서 AI가 자동 추출)</span>
+          </label>
+        </div>
+        <input id="input-client-hint" type="text" placeholder="예: (주)한강식자재마트, 서울급식유통 등" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition" />
+      </div>
+
+      <!-- Main Ergonomic Recorder Card -->
+      <div class="bg-white rounded-3xl p-6 md:p-8 shadow-md border border-slate-200/80 text-center space-y-6 relative overflow-hidden">
+        <div class="space-y-1">
+          <span id="rec-status-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">
+            <span class="w-2 h-2 rounded-full bg-slate-400"></span> 대기 중 · 버튼을 눌러 녹음 시작
+          </span>
+          <div id="rec-timer" class="text-4xl md:text-5xl font-mono font-bold text-slate-900 tracking-wider pt-2">
+            00:00
+          </div>
+          <p id="rec-format-info" class="text-[11px] text-slate-400">기기 마이크 자동 최적화 준비 완료</p>
+        </div>
+
+        <!-- Real-time Audio Waveform Canvas -->
+        <div class="h-20 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-center px-3 overflow-hidden">
+          <canvas id="waveform-canvas" class="w-full h-16"></canvas>
+        </div>
+
+        <!-- Primary One-Tap Controls -->
+        <div class="flex items-center justify-center gap-5 pt-2">
+          <!-- Pause/Resume Button (visible while recording) -->
+          <button id="btn-pause-rec" onclick="togglePauseRecording()" class="hidden w-14 h-14 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-800 flex items-center justify-center shadow-sm transition active:scale-95" title="일시정지/재개">
+            <i id="icon-pause-rec" data-lucide="pause" class="w-6 h-6"></i>
+          </button>
+
+          <!-- Main Start / Stop Button -->
+          <div class="relative flex items-center justify-center">
+            <div id="rec-pulse-ring" class="hidden absolute inset-0 rounded-full bg-rose-500 animate-pulse-ring"></div>
+            <button id="btn-main-rec" onclick="handleMainRecordClick()" class="relative w-20 h-20 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center shadow-xl shadow-emerald-600/30 transition-all active:scale-95">
+              <i id="icon-main-rec" data-lucide="mic" class="w-9 h-9"></i>
+            </button>
+          </div>
+
+          <!-- Cancel Button (visible while recording) -->
+          <button id="btn-cancel-rec" onclick="cancelRecording()" class="hidden w-14 h-14 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shadow-sm transition active:scale-95" title="녹음 취소">
+            <i data-lucide="trash-2" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <p class="text-xs text-slate-500">
+          녹음 완료(<span class="text-rose-600 font-semibold">■ 정지</span>)를 누르면 원본 음성 저장 및 AI 7대 항목 요약이 즉시 실행됩니다.
+        </p>
+
+        <!-- Alternative: Upload Audio File -->
+        <div class="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+          <span>통화 녹음 파일이나 외부 녹음기가 있으신가요?</span>
+          <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+            <span>음성 파일 불러오기 (m4a, mp3, wav)</span>
+            <input type="file" id="audio-file-upload" accept="audio/*" class="hidden" onchange="handleAudioFileUpload(event)" />
+          </label>
+        </div>
+      </div>
+
+      <!-- AI Processing Progress Card (Hidden by default) -->
+      <div id="processing-card" class="hidden bg-indigo-950 text-white rounded-2xl p-5 shadow-lg space-y-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-indigo-500/30 flex items-center justify-center shrink-0">
+            <i data-lucide="sparkles" class="w-5 h-5 text-indigo-300 animate-spin"></i>
+          </div>
+          <div>
+            <h3 id="processing-title" class="font-bold text-sm">AI가 상담 음성을 분석하고 있습니다...</h3>
+            <p id="processing-subtitle" class="text-xs text-indigo-300 mt-0.5">원본 음성 클라우드 보관 및 7대 핵심 항목 요약 생성 중</p>
+          </div>
+        </div>
+        <div class="w-full bg-indigo-900 rounded-full h-2 overflow-hidden">
+          <div id="processing-bar" class="bg-emerald-400 h-2 rounded-full transition-all duration-500" style="width: 35%"></div>
+        </div>
+      </div>
+
+      <!-- Quick Guide Box -->
+      <div class="bg-emerald-50/70 border border-emerald-200/70 rounded-2xl p-4 text-xs text-emerald-900 space-y-1.5">
+        <div class="font-bold flex items-center gap-1.5">
+          <i data-lucide="lightbulb" class="w-4 h-4 text-emerald-600"></i>
+          더 정확한 AI 요약을 위한 팁
+        </div>
+        <p class="text-emerald-800/90 leading-relaxed">
+          상담이 끝난 직후 차 안에서 30초~2분 내외로 <strong>"방금 OO마트 김부장님과 미팅했고, 다음 주 화요일까지 샘플 단가표 보내드리기로 했습니다"</strong>처럼 핵심만 구두로 브리핑하듯 녹음하셔도 완벽하게 일지로 정리됩니다.
+        </p>
+      </div>
+    </main>
+
+    <!-- ==================== TAB B: MY CONSULTATION LOGS ==================== -->
+    <main id="view-my-logs" class="hidden flex-1 p-4 md:p-6 max-w-4xl w-full mx-auto space-y-4 pb-24">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">나의 영업 상담일지</h2>
+          <p class="text-xs text-slate-500">내가 녹음한 상담 기록과 원본 음성을 다시 확인하고 수정할 수 있습니다.</p>
+        </div>
+        <button onclick="switchTab('record')" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-sm">
+          <i data-lucide="plus" class="w-4 h-4"></i> 새 상담 녹음
+        </button>
+      </div>
+
+      <div id="my-logs-list" class="space-y-3">
+        <!-- Populated dynamically -->
+      </div>
+    </main>
+
+    <!-- ==================== TAB C: ADMIN DASHBOARD (ALL REPS) ==================== -->
+    <main id="view-admin" class="hidden flex-1 p-4 md:p-6 w-full space-y-5 pb-24">
+      <!-- KPI Summary Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="text-xs font-medium text-slate-500 flex items-center justify-between">
+            <span>오늘 등록된 상담</span>
+            <i data-lucide="calendar-check" class="w-4 h-4 text-emerald-600"></i>
+          </div>
+          <div id="kpi-today" class="text-2xl font-bold text-slate-900 mt-1.5">0건</div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="text-xs font-medium text-slate-500 flex items-center justify-between">
+            <span>전체 누적 상담일지</span>
+            <i data-lucide="folder-kanban" class="w-4 h-4 text-indigo-600"></i>
+          </div>
+          <div id="kpi-total" class="text-2xl font-bold text-slate-900 mt-1.5">0건</div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="text-xs font-medium text-slate-500 flex items-center justify-between">
+            <span>후속 조치(액션플랜)</span>
+            <i data-lucide="alert-circle" class="w-4 h-4 text-amber-500"></i>
+          </div>
+          <div id="kpi-actions" class="text-2xl font-bold text-slate-900 mt-1.5">0건</div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="text-xs font-medium text-slate-500 flex items-center justify-between">
+            <span>참여 영업사원</span>
+            <i data-lucide="users" class="w-4 h-4 text-sky-600"></i>
+          </div>
+          <div id="kpi-reps" class="text-2xl font-bold text-slate-900 mt-1.5">0명</div>
+        </div>
+      </div>
+
+      <!-- Filter & Export Bar -->
+      <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+        <div class="flex flex-col sm:flex-row gap-2.5 flex-1">
+          <div class="relative flex-1">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input id="admin-search" type="text" oninput="renderLogs()" placeholder="거래처명, 요약내용, 이슈 검색..." class="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <select id="admin-rep-filter" onchange="renderLogs()" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="ALL">전체 영업사원</option>
+          </select>
+          <input id="admin-date-filter" type="date" onchange="renderLogs()" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <button onclick="exportToCSV()" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 shrink-0 transition">
+          <i data-lucide="download" class="w-4 h-4"></i> 엑셀(CSV) 다운로드
+        </button>
+      </div>
+
+      <!-- Admin All Logs List -->
+      <div id="admin-logs-list" class="space-y-3">
+        <!-- Populated dynamically -->
+      </div>
+    </main>
+  </div>
+
+  <!-- ==================== 3. CONSULTATION DETAIL & EDIT MODAL ==================== -->
+  <div id="detail-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end md:items-center justify-center p-0 md:p-4">
+    <div class="bg-white w-full max-w-2xl rounded-t-3xl md:rounded-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <!-- Modal Header -->
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <span class="text-xs font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">영업 상담일지 상세</span>
+          <h3 id="modal-title" class="text-lg font-bold text-slate-900 mt-1">거래처명</h3>
+        </div>
+        <button onclick="closeDetailModal()" class="p-2 rounded-full hover:bg-slate-200 text-slate-500">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Modal Scrollable Content (7 Required Fields + Audio Player + Transcript) -->
+      <div class="p-6 overflow-y-auto space-y-4 text-sm flex-1">
+        <!-- Original Audio Player Box -->
+        <div class="bg-slate-900 text-white p-4 rounded-2xl space-y-2">
+          <div class="flex items-center justify-between text-xs text-slate-300">
+            <span class="flex items-center gap-1.5 font-semibold text-emerald-400">
+              <i data-lucide="volume-2" class="w-4 h-4"></i> 원본 상담 녹음 다시 듣기
+            </span>
+            <span id="modal-audio-duration">녹음 파일 보관됨</span>
+          </div>
+          <audio id="modal-audio-player" controls class="w-full h-10 rounded-lg"></audio>
+          <p id="modal-no-audio-msg" class="hidden text-xs text-slate-400">※ 샘플 데모 데이터에는 실제 음성 파일이 포함되어 있지 않습니다. 직접 녹음하시면 바로 재생됩니다.</p>
+        </div>
+
+        <!-- 7 Structured Fields Form (Editable) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-500 mb-1">1. 상담일시</label>
+            <input id="edit-date" type="text" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-500 mb-1">2. 영업사원명</label>
+            <input id="edit-rep" type="text" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-500 mb-1">3. 거래처(업체)명</label>
+            <input id="edit-client" type="text" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-500 mb-1">7. 다음 방문 예정일</label>
+            <input id="edit-next-visit" type="text" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium text-indigo-700" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">4. 상담 핵심 요약</label>
+          <textarea id="edit-summary" rows="3" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl leading-relaxed"></textarea>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">5. 주요 이슈 및 요구사항</label>
+          <textarea id="edit-issues" rows="2" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl leading-relaxed"></textarea>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">6. 향후 액션플랜 (후속 조치)</label>
+          <textarea id="edit-action" rows="2" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl leading-relaxed"></textarea>
+        </div>
+
+        <!-- Expandable Full Verbatim Transcript -->
+        <details class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+          <summary class="text-xs font-bold text-slate-600 cursor-pointer select-none">
+            전체 음성 텍스트 변환 원문(녹취록) 보기
+          </summary>
+          <p id="modal-transcript" class="mt-2 text-xs text-slate-600 whitespace-pre-line leading-relaxed border-t border-slate-200 pt-2"></p>
+        </details>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2 pb-safe">
+        <button onclick="deleteCurrentLog()" class="px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-xl transition">
+          기록 삭제
+        </button>
+        <div class="flex items-center gap-2">
+          <button onclick="closeDetailModal()" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200 rounded-xl transition">
+            닫기
+          </button>
+          <button onclick="saveEditedLog()" class="px-5 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-sm transition">
+            수정사항 저장
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 4. CLOUD & GEMINI API SETTINGS MODAL ==================== -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="cloud-cog" class="w-5 h-5 text-emerald-400"></i>
+          <h3 class="font-bold text-base">구글 클라우드 & Gemini API 연동 설정</h3>
+        </div>
+        <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 overflow-y-auto space-y-4 text-xs">
+        <div class="bg-amber-50 border border-amber-200 text-amber-900 p-3.5 rounded-xl leading-relaxed">
+          <strong>안내:</strong> 아래 설정을 입력하지 않아도 <strong>체험 모드</strong>로 모든 화면과 녹음 기능을 즉시 테스트할 수 있습니다. 실제 전 사원 데이터 공유 및 AI 자동 요약을 가동하려면 회사 공용 키를 입력해 주세요.
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">1. Google Gemini API Key (음성 인식 및 7대 항목 자동 요약용)</label>
+          <input id="cfg-gemini-key" type="password" placeholder="AIzaSy..." class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono" />
+          <p class="text-[11px] text-slate-400 mt-1">Google AI Studio에서 발급받은 API 키를 입력하면 녹음 음성을 직접 분석합니다.</p>
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">2. Firebase Config JSON (구글 로그인 · Firestore DB · 음성 Storage용)</label>
+          <textarea id="cfg-firebase-json" rows="6" placeholder='{"apiKey": "...", "authDomain": "...", "projectId": "...", "storageBucket": "...", "messagingSenderId": "...", "appId": "..."}' class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-[11px]"></textarea>
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">3. 관리자 이메일 목록 (쉼표로 구분)</label>
+          <input id="cfg-admin-emails" type="text" placeholder="admin@sandolfood.co.kr, director@sandolfood.co.kr" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl" />
+        </div>
+      </div>
+
+      <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+        <button onclick="closeSettingsModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200">취소</button>
+        <button onclick="saveCloudSettings()" class="px-5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">설정 저장 및 적용</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== APPLICATION LOGIC (ES MODULE WITH FIREBASE SDK) ==================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, addDoc, getDocs, updateDoc, deleteDoc, doc, query, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+
+    // -------------------- STATE MANAGEMENT --------------------
+    const state = {
+      user: null, // { uid, name, email, role: 'rep' | 'admin' }
+      isDemo: true,
+      activeTab: 'record',
+      logs: [],
+      selectedLogId: null,
+      firebaseReady: false,
+      db: null,
+      storage: null,
+      auth: null,
+      // Audio recording state
+      mediaRecorder: null,
+      audioChunks: [],
+      recordingStartTime: null,
+      pausedElapsed: 0,
+      timerInterval: null,
+      audioContext: null,
+      analyser: null,
+      animationFrameId: null,
+      selectedMimeType: '',
+      selectedExtension: 'webm'
+    };
+
+    // Sample initial logs for immediate demonstration
+    const DEMO_INITIAL_LOGS = [
+      {
+        id: 'demo-1',
+        uid: 'demo-rep-1',
+        consultationDate: '2026-12-12 10:30',
+        salesRepName: '김영업 대리',
+        clientName: '(주)한강식자재마트 본점',
+        summary: '• 2027년 1분기 냉동 간편식 및 소스류 신규 입점 협의 완료\n• 주 3회 새벽 직배송 조건으로 물류비 절감 방안 제시\n• 점장 및 구매팀장 긍정적 검토 의사 확인',
+        issues: '기존 거래처 대비 납품 단가 3% 추가 인하 요청 및 초도 물량 반품 보증 조건 요구',
+        actionPlan: '1) 12/15까지 품목별 최종 견적서 이메일 발송\n2) 신제품 4종 샘플 박스 지참 후 재방문 시식 진행',
+        nextVisitDate: '2026-12-17',
+        transcript: '오늘 오전 한강식자재마트 본점 구매팀장님과 미팅했습니다. 내년 1분기 냉동 간편식이랑 소스류 신규 입점 건으로 얘기 나눴고요. 주 3회 새벽 직배송 조건은 마음에 들어 하셨는데 기존 업체보다 단가를 3% 정도 더 낮춰달라고 하십니다. 다음 주 화요일 17일에 샘플 박스 챙겨서 다시 방문하기로 했습니다.',
+        audioUrl: ''
+      },
+      {
+        id: 'demo-2',
+        uid: 'demo-rep-2',
+        consultationDate: '2026-12-12 09:15',
+        salesRepName: '박현장 과장',
+        clientName: '서울급식유통센터',
+        summary: '• 겨울방학 시즌 대비 학교 급식용 대체 품목(기업체 구내식당용) 발주 확대 논의\n• 대용량 10kg 벌크 포장 규격 추가 요청',
+        issues: '연말 물류 성수기 납기 지연 우려로 안전재고 사전 확보 요청',
+        actionPlan: '생산관리팀에 10kg 벌크 규격 생산 가능 일정 확인 후 오늘 오후 중 회신',
+        nextVisitDate: '2026-12-19',
+        transcript: '서울급식유통센터 이이사님 상담 내용입니다. 방학 기간이라 구내식당 쪽 물량을 늘리려고 하는데 10kg 벌크 포장이 필요하다고 하시네요. 생산팀 확인해서 오늘 오후에 바로 전화드리기로 했습니다.',
+        audioUrl: ''
+      }
+    ];
+
+    // -------------------- INITIALIZATION --------------------
+    window.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      detectBestAudioFormat();
+      loadSavedSettingsToInputs();
+      initFirebaseIfConfigured();
+
+      // Show PWA install banner on mobile devices
+      if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+        document.getElementById('pwa-banner').classList.remove('hidden');
+      }
+    });
+
+    // Detect cross-browser audio recording MIME type (Android Chrome vs iOS Safari)
+    function detectBestAudioFormat() {
+      const candidates = [
+        { mime: 'audio/webm;codecs=opus', ext: 'webm' },
+        { mime: 'audio/webm', ext: 'webm' },
+        { mime: 'audio/mp4', ext: 'm4a' },
+        { mime: 'audio/aac', ext: 'aac' },
+        { mime: 'audio/ogg;codecs=opus', ext: 'ogg' }
+      ];
+
+      for (const item of candidates) {
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported(item.mime)) {
+          state.selectedMimeType = item.mime;
+          state.selectedExtension = item.ext;
+          document.getElementById('rec-format-info').textContent = `기기 호환 오디오 엔진 활성 (${item.ext.toUpperCase()})`;
+          return;
+        }
+      }
+      state.selectedMimeType = '';
+      state.selectedExtension = 'webm';
+    }
+
+    // -------------------- SETTINGS & FIREBASE SETUP --------------------
+    function getStoredConfig() {
+      return {
+        geminiKey: localStorage.getItem('sandol_gemini_key') || '',
+        firebaseJson: localStorage.getItem('sandol_firebase_json') || '',
+        adminEmails: localStorage.getItem('sandol_admin_emails') || ''
+      };
+    }
+
+    function loadSavedSettingsToInputs() {
+      const cfg = getStoredConfig();
+      document.getElementById('cfg-gemini-key').value = cfg.geminiKey;
+      document.getElementById('cfg-firebase-json').value = cfg.firebaseJson;
+      document.getElementById('cfg-admin-emails').value = cfg.adminEmails;
+    }
+
+    window.openSettingsModal = () => {
+      loadSavedSettingsToInputs();
+      document.getElementById('settings-modal').classList.remove('hidden');
+    };
+
+    window.closeSettingsModal = () => {
+      document.getElementById('settings-modal').classList.add('hidden');
+    };
+
+    window.saveCloudSettings = () => {
+      const geminiKey = document.getElementById('cfg-gemini-key').value.trim();
+      const firebaseJson = document.getElementById('cfg-firebase-json').value.trim();
+      const adminEmails = document.getElementById('cfg-admin-emails').value.trim();
+
+      if (firebaseJson) {
+        try {
+          JSON.parse(firebaseJson);
+        } catch (e) {
+          showToast('Firebase Config JSON 형식이 올바르지 않습니다.', 'error');
+          return;
+        }
+      }
+
+      localStorage.setItem('sandol_gemini_key', geminiKey);
+      localStorage.setItem('sandol_firebase_json', firebaseJson);
+      localStorage.setItem('sandol_admin_emails', adminEmails);
+
+      closeSettingsModal();
+      showToast('클라우드 및 AI 설정이 저장되었습니다.', 'success');
+      initFirebaseIfConfigured();
+    };
+
+    function initFirebaseIfConfigured() {
+      const cfg = getStoredConfig();
+      if (!cfg.firebaseJson) {
+        state.firebaseReady = false;
+        return;
+      }
+
+      try {
+        const firebaseConfig = JSON.parse(cfg.firebaseJson);
+        const app = initializeApp(firebaseConfig);
+        state.auth = getAuth(app);
+        state.db = getFirestore(app);
+        state.storage = getStorage(app);
+        state.firebaseReady = true;
+
+        onAuthStateChanged(state.auth, async (fbUser) => {
+          if (fbUser) {
+            const adminList = cfg.adminEmails.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+            const isAdmin = adminList.length === 0 || adminList.includes((fbUser.email || '').toLowerCase());
+            state.user = {
+              uid: fbUser.uid,
+              name: fbUser.displayName || fbUser.email.split('@')[0],
+              email: fbUser.email,
+              role: isAdmin ? 'admin' : 'rep'
+            };
+            state.isDemo = false;
+            await loadCloudLogs();
+            launchMainApp();
+          }
+        });
+      } catch (err) {
+        console.error('Firebase 초기화 오류:', err);
+        showToast('Firebase 연결 중 오류가 발생했습니다. 설정을 확인해 주세요.', 'error');
+      }
+    }
+
+    // -------------------- AUTHENTICATION --------------------
+    window.handleGoogleLogin = async () => {
+      if (!state.firebaseReady || !state.auth) {
+        showToast('먼저 하단의 [구글 클라우드 & Gemini API 연결 설정]에서 Firebase Config를 입력해 주세요.', 'info');
+        openSettingsModal();
+        return;
+      }
+      try {
+        const provider = new GoogleAuthProvider();
+        await signInWithPopup(state.auth, provider);
+      } catch (err) {
+        console.error(err);
+        showToast('Google 로그인 실패: ' + err.message, 'error');
+      }
+    };
+
+    window.enterDemoMode = (role) => {
+      state.isDemo = true;
+      state.user = {
+        uid: role === 'admin' ? 'demo-admin' : 'demo-rep-1',
+        name: role === 'admin' ? '홍길동 부사장 (관리자)' : '김영업 대리',
+        email: role === 'admin' ? 'admin@company.co.kr' : 'sales1@company.co.kr',
+        role: role
+      };
+
+      const savedDemo = localStorage.getItem('sandol_demo_logs');
+      state.logs = savedDemo ? JSON.parse(savedDemo) : [...DEMO_INITIAL_LOGS];
+      launchMainApp();
+      showToast(`${role === 'admin' ? '관리자' : '영업사원'} 체험 모드로 접속했습니다.`, 'success');
+    };
+
+    window.handleLogout = async () => {
+      if (!state.isDemo && state.auth) {
+        await signOut(state.auth);
+      }
+      state.user = null;
+      document.getElementById('app-shell').classList.add('hidden');
+      document.getElementById('auth-screen').classList.remove('hidden');
+    };
+
+    function launchMainApp() {
+      document.getElementById('auth-screen').classList.add('hidden');
+      document.getElementById('app-shell').classList.remove('hidden');
+
+      document.getElementById('user-greeting').textContent = `${state.user.name} · ${state.user.email}`;
+      const badge = document.getElementById('connection-badge');
+      if (state.isDemo) {
+        badge.textContent = '체험 모드';
+        badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800';
+      } else {
+        badge.textContent = '구글 클라우드 연동됨';
+        badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+      }
+
+      updateRoleUI();
+      renderLogs();
+      switchTab(state.user.role === 'admin' ? 'admin' : 'record');
+    }
+
+    window.toggleRoleView = () => {
+      state.user.role = state.user.role === 'admin' ? 'rep' : 'admin';
+      updateRoleUI();
+      switchTab(state.user.role === 'admin' ? 'admin' : 'record');
+      showToast(`${state.user.role === 'admin' ? '관리자(전체열람)' : '영업사원(녹음)'} 화면으로 전환되었습니다.`, 'info');
+    };
+
+    function updateRoleUI() {
+      const isAdmin = state.user.role === 'admin';
+      document.getElementById('role-toggle-label').textContent = isAdmin ? '영업사원 화면 전환' : '관리자 화면 전환';
+      document.getElementById('tab-admin').classList.toggle('hidden', !isAdmin);
+    }
+
+    window.switchTab = (tabName) => {
+      state.activeTab = tabName;
+      ['record', 'my-logs', 'admin'].forEach(t => {
+        const viewEl = document.getElementById(`view-${t}`);
+        const tabEl = document.getElementById(`tab-${t}`);
+        if (t === tabName) {
+          viewEl.classList.remove('hidden');
+          tabEl.classList.add('border-emerald-600', 'text-emerald-700');
+          tabEl.classList.remove('border-transparent', 'text-slate-500');
+        } else {
+          viewEl.classList.add('hidden');
+          tabEl.classList.remove('border-emerald-600', 'text-emerald-700');
+          tabEl.classList.add('border-transparent', 'text-slate-500');
+        }
+      });
+      renderLogs();
+    };
+
+    // -------------------- AUDIO RECORDING (ANDROID + IOS COMPATIBLE) --------------------
+    window.handleMainRecordClick = async () => {
+      if (!state.mediaRecorder || state.mediaRecorder.state === 'inactive') {
+        await startRecording();
+      } else {
+        stopRecording();
+      }
+    };
+
+    async function startRecording() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        state.audioChunks = [];
+
+        const options = state.selectedMimeType ? { mimeType: state.selectedMimeType } : {};
+        state.mediaRecorder = new MediaRecorder(stream, options);
+
+        state.mediaRecorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) {
+            state.audioChunks.push(event.data);
+          }
+        };
+
+        state.mediaRecorder.onstop = async () => {
+          stream.getTracks().forEach(track => track.stop());
+          stopWaveformVisualizer();
+          const finalMime = state.mediaRecorder.mimeType || state.selectedMimeType || 'audio/webm';
+          const audioBlob = new Blob(state.audioChunks, { type: finalMime });
+          await processRecordedAudio(audioBlob, finalMime);
+        };
+
+        state.mediaRecorder.start(250);
+        state.recordingStartTime = Date.now();
+        state.pausedElapsed = 0;
+
+        updateRecordingUI('recording');
+        startTimer();
+        startWaveformVisualizer(stream);
+      } catch (err) {
+        console.error('마이크 접근 오류:', err);
+        showToast('마이크 권한이 필요합니다. 브라우저 주소창 옆 권한 설정에서 마이크를 허용해 주세요.', 'error');
+      }
+    }
+
+    window.togglePauseRecording = () => {
+      if (!state.mediaRecorder) return;
+      if (state.mediaRecorder.state === 'recording') {
+        state.mediaRecorder.pause();
+        state.pausedElapsed += Date.now() - state.recordingStartTime;
+        clearInterval(state.timerInterval);
+        updateRecordingUI('paused');
+      } else if (state.mediaRecorder.state === 'paused') {
+        state.mediaRecorder.resume();
+        state.recordingStartTime = Date.now();
+        startTimer();
+        updateRecordingUI('recording');
+      }
+    };
+
+    window.cancelRecording = () => {
+      if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
+        state.mediaRecorder.onstop = null; // Prevent processing
+        state.mediaRecorder.stream.getTracks().forEach(t => t.stop());
+        state.mediaRecorder.stop();
+      }
+      clearInterval(state.timerInterval);
+      stopWaveformVisualizer();
+      resetRecordingUI();
+      showToast('녹음이 취소되었습니다.', 'info');
+    };
+
+    function stopRecording() {
+      if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
+        clearInterval(state.timerInterval);
+        state.mediaRecorder.stop();
+        resetRecordingUI();
+      }
+    }
+
+    function updateRecordingUI(status) {
+      const badge = document.getElementById('rec-status-badge');
+      const mainBtn = document.getElementById('btn-main-rec');
+      const mainIcon = document.getElementById('icon-main-rec');
+      const pulseRing = document.getElementById('rec-pulse-ring');
+      const pauseBtn = document.getElementById('btn-pause-rec');
+      const pauseIcon = document.getElementById('icon-pause-rec');
+      const cancelBtn = document.getElementById('btn-cancel-rec');
+
+      pauseBtn.classList.remove('hidden');
+      cancelBtn.classList.remove('hidden');
+
+      if (status === 'recording') {
+        badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span> 녹음 진행 중...';
+        badge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700';
+        mainBtn.className = 'relative w-20 h-20 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow-xl shadow-rose-600/30 transition-all active:scale-95';
+        mainIcon.setAttribute('data-lucide', 'square');
+        pauseIcon.setAttribute('data-lucide', 'pause');
+        pulseRing.classList.remove('hidden');
+      } else if (status === 'paused') {
+        badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-500"></span> 일시 정지됨';
+        badge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700';
+        pauseIcon.setAttribute('data-lucide', 'play');
+        pulseRing.classList.add('hidden');
+      }
+      lucide.createIcons();
+    }
+
+    function resetRecordingUI() {
+      const badge = document.getElementById('rec-status-badge');
+      const mainBtn = document.getElementById('btn-main-rec');
+      const mainIcon = document.getElementById('icon-main-rec');
+      badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-slate-400"></span> 대기 중 · 버튼을 눌러 녹음 시작';
+      badge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600';
+      mainBtn.className = 'relative w-20 h-20 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center shadow-xl shadow-emerald-600/30 transition-all active:scale-95';
+      mainIcon.setAttribute('data-lucide', 'mic');
+      document.getElementById('rec-pulse-ring').classList.add('hidden');
+      document.getElementById('btn-pause-rec').classList.add('hidden');
+      document.getElementById('btn-cancel-rec').classList.add('hidden');
+      document.getElementById('rec-timer').textContent = '00:00';
+      lucide.createIcons();
+    }
+
+    function startTimer() {
+      clearInterval(state.timerInterval);
+      state.timerInterval = setInterval(() => {
+        const totalMs = state.pausedElapsed + (Date.now() - state.recordingStartTime);
+        const totalSec = Math.floor(totalMs / 1000);
+        const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+        const secs = String(totalSec % 60).padStart(2, '0');
+        document.getElementById('rec-timer').textContent = `${mins}:${secs}`;
+      }, 250);
+    }
+
+    function startWaveformVisualizer(stream) {
+      const canvas = document.getElementById('waveform-canvas');
+      const ctx = canvas.getContext('2d');
+      state.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      const source = state.audioContext.createMediaStreamSource(stream);
+      state.analyser = state.audioContext.createAnalyser();
+      state.analyser.fftSize = 64;
+      source.connect(state.analyser);
+
+      const bufferLength = state.analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+
+      function draw() {
+        state.animationFrameId = requestAnimationFrame(draw);
+        state.analyser.getByteFrequencyData(dataArray);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const barWidth = (canvas.width / bufferLength) * 1.4;
+        let x = 0;
+        for (let i = 0; i < bufferLength; i++) {
+          const barHeight = Math.max(4, (dataArray[i] / 255) * canvas.height * 0.85);
+          ctx.fillStyle = '#10b981';
+          ctx.beginPath();
+          ctx.roundRect(x, (canvas.height - barHeight) / 2, barWidth - 3, barHeight, 4);
+          ctx.fill();
+          x += barWidth;
+        }
+      }
+      draw();
+    }
+
+    function stopWaveformVisualizer() {
+      if (state.animationFrameId) cancelAnimationFrame(state.animationFrameId);
+      if (state.audioContext) {
+        state.audioContext.close().catch(() => {});
+        state.audioContext = null;
+      }
+      const canvas = document.getElementById('waveform-canvas');
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    // Handle external audio file upload
+    window.handleAudioFileUpload = async (event) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      await processRecordedAudio(file, file.type || 'audio/mp4');
+      event.target.value = '';
+    };
+
+    // -------------------- AI SUMMARIZATION & CLOUD STORAGE --------------------
+    async function processRecordedAudio(audioBlob, mimeType) {
+      const procCard = document.getElementById('processing-card');
+      const procTitle = document.getElementById('processing-title');
+      const procSub = document.getElementById('processing-subtitle');
+      const procBar = document.getElementById('processing-bar');
+
+      procCard.classList.remove('hidden');
+      procBar.style.width = '30%';
+      procTitle.textContent = '1/3단계: 원본 음성 파일 안전 보관 중...';
+
+      const clientHint = document.getElementById('input-client-hint').value.trim();
+      const nowStr = formatNowDateTime();
+      let audioUrl = URL.createObjectURL(audioBlob); // Immediate local playback fallback
+
+      try {
+        // 1. Upload original audio to Firebase Storage if connected
+        if (!state.isDemo && state.firebaseReady && state.storage) {
+          const fileRef = ref(state.storage, `consultations/${state.user.uid}/${Date.now()}.${state.selectedExtension}`);
+          await uploadBytes(fileRef, audioBlob);
+          audioUrl = await getDownloadURL(fileRef);
+        }
+
+        procBar.style.width = '65%';
+        procTitle.textContent = '2/3단계: Gemini AI가 음성을 듣고 7개 항목으로 요약 중...';
+
+        // 2. Analyze Audio via Gemini API (or smart fallback if API key not entered yet)
+        const cfg = getStoredConfig();
+        let aiResult;
+
+        if (cfg.geminiKey) {
+          aiResult = await analyzeAudioWithGemini(audioBlob, mimeType, cfg.geminiKey, clientHint);
+        } else {
+          // Simulated AI extraction when running without an API key in demo mode
+          await new Promise(r => setTimeout(r, 1200));
+          aiResult = {
+            clientName: clientHint || '신규 상담 거래처 (AI 자동인식 대기)',
+            summary: '• 현장 상담 음성 녹음 및 원본 파일 저장 완료\n• [설정]에서 Gemini API 키를 연결하면 실제 음성 내용이 7대 항목으로 자동 요약됩니다.',
+            issues: 'API 키 미연결 상태 (원본 음성 다시 듣기는 즉시 사용 가능)',
+            actionPlan: '상단 톱니바퀴(설정)에서 Gemini API 키 입력 후 실사용 전환',
+            nextVisitDate: '미정',
+            transcript: '(체험 모드 녹음 완료 - 원본 음성 플레이어에서 방금 녹음한 목소리를 바로 들어보실 수 있습니다.)'
+          };
+        }
+
+        procBar.style.width = '95%';
+        procTitle.textContent = '3/3단계: 영업 상담일지 저장 완료!';
+
+        const newRecord = {
+          uid: state.user.uid,
+          consultationDate: nowStr,
+          salesRepName: state.user.name,
+          clientName: aiResult.clientName || clientHint || '미확인 거래처',
+          summary: aiResult.summary || '',
+          issues: aiResult.issues || '특이사항 없음',
+          actionPlan: aiResult.actionPlan || '추후 일정 확인',
+          nextVisitDate: aiResult.nextVisitDate || '미정',
+          transcript: aiResult.transcript || '',
+          audioUrl: audioUrl,
+          createdAt: Date.now()
+        };
+
+        // 3. Save to Firestore or Local Demo Storage
+        if (!state.isDemo && state.firebaseReady && state.db) {
+          const docRef = await addDoc(collection(state.db, 'consultations'), newRecord);
+          newRecord.id = docRef.id;
+        } else {
+          newRecord.id = 'local-' + Date.now();
+          state.logs.unshift(newRecord);
+          localStorage.setItem('sandol_demo_logs', JSON.stringify(state.logs));
+        }
+
+        if (!state.isDemo) {
+          state.logs.unshift(newRecord);
+        }
+
+        document.getElementById('input-client-hint').value = '';
+        setTimeout(() => {
+          procCard.classList.add('hidden');
+          renderLogs();
+          openDetailModal(newRecord.id);
+          showToast('상담 음성과 AI 요약 일지가 성공적으로 저장되었습니다!', 'success');
+        }, 500);
+
+      } catch (err) {
+        console.error('처리 오류:', err);
+        procCard.classList.add('hidden');
+        showToast('분석 중 오류가 발생했습니다: ' + err.message, 'error');
+      }
+    }
+
+    async function analyzeAudioWithGemini(audioBlob, mimeType, apiKey, clientHint) {
+      const base64Audio = await blobToBase64(audioBlob);
+      const cleanMime = mimeType.split(';')[0] || 'audio/webm';
+
+      const prompt = `
+당신은 식품 제조·유통 기업 영업본부의 유능한 AI 비서입니다.
+첨부된 영업사원의 거래처 상담 녹음 음성을 정확히 듣고, 아래 JSON 스키마에 맞춰 한국어로 영업 상담일지를 작성해 주세요.
+${clientHint ? `참고로 영업사원이 사전 입력한 거래처명 힌트는 "${clientHint}"입니다.` : ''}
+
+반드시 순수 JSON 객체만 출력하세요:
+{
+  "clientName": "거래처(업체)명 (음성에서 언급된 상호명, 없으면 '미확인 거래처')",
+  "summary": "상담 핵심 요약 (핵심 내용을 글머리 기호 '• '로 2~4줄 요약)",
+  "issues": "주요 이슈 및 고객사 요구사항 (단가, 납기, 클레임, 샘플 요청 등)",
+  "actionPlan": "향후 액션플랜 (영업사원이 실행해야 할 후속 조치 사항)",
+  "nextVisitDate": "다음 방문 또는 연락 예정일 (YYYY-MM-DD 형식 또는 '미정')",
+  "transcript": "녹음된 전체 대화 및 브리핑 내용의 한국어 받아쓰기 원문"
+}`;
+
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: prompt },
+              {
+                inlineData: {
+                  mimeType: cleanMime,
+                  data: base64Audio
+                }
+              }
+            ]
+          }],
+          generationConfig: {
+            responseMimeType: "application/json"
+          }
+        })
+      });
+
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`Gemini API 호출 실패 (${response.status}): ${errText}`);
+      }
+
+      const data = await response.json();
+      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+      return JSON.parse(rawText);
+    }
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const base64 = reader.result.split(',')[1];
+          resolve(base64);
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    // -------------------- FIRESTORE DATA LOADING & RENDERING --------------------
+    async function loadCloudLogs() {
+      if (!state.db) return;
+      try {
+        const q = query(collection(state.db, 'consultations'), orderBy('createdAt', 'desc'));
+        const snapshot = await getDocs(q);
+        state.logs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+      } catch (err) {
+        console.error('일지 목록 불러오기 오류:', err);
+      }
+    }
+
+    window.renderLogs = () => {
+      const myLogs = state.logs.filter(l => l.uid === state.user.uid);
+      document.getElementById('my-log-count').textContent = myLogs.length;
+      document.getElementById('all-log-count').textContent = state.logs.length;
+
+      // Render My Logs
+      const myContainer = document.getElementById('my-logs-list');
+      if (myLogs.length === 0) {
+        myContainer.innerHTML = `
+          <div class="bg-white rounded-2xl p-10 text-center border border-slate-200/80 text-slate-400 space-y-2">
+            <i data-lucide="mic-off" class="w-8 h-8 mx-auto text-slate-300"></i>
+            <p class="text-sm font-medium text-slate-600">아직 등록된 상담일지가 없습니다.</p>
+            <p class="text-xs">상단 [상담 녹음하기] 탭에서 첫 상담을 기록해 보세요.</p>
+          </div>`;
+      } else {
+        myContainer.innerHTML = myLogs.map(log => createLogCardHTML(log, false)).join('');
+      }
+
+      // Update Admin KPI & Filters
+      updateAdminDashboard();
+      lucide.createIcons();
+    };
+
+    function updateAdminDashboard() {
+      const todayPrefix = formatNowDateTime().slice(0, 10);
+      const todayCount = state.logs.filter(l => (l.consultationDate || '').startsWith(todayPrefix)).length;
+      const actionCount = state.logs.filter(l => l.actionPlan && l.actionPlan !== '특이사항 없음').length;
+      const uniqueReps = [...new Set(state.logs.map(l => l.salesRepName).filter(Boolean))];
+
+      document.getElementById('kpi-today').textContent = `${todayCount}건`;
+      document.getElementById('kpi-total').textContent = `${state.logs.length}건`;
+      document.getElementById('kpi-actions').textContent = `${actionCount}건`;
+      document.getElementById('kpi-reps').textContent = `${uniqueReps.length}명`;
+
+      // Populate Rep Dropdown
+      const repSelect = document.getElementById('admin-rep-filter');
+      const currentVal = repSelect.value;
+      repSelect.innerHTML = `<option value="ALL">전체 영업사원 (${uniqueReps.length}명)</option>` +
+        uniqueReps.map(rep => `<option value="${rep}">${rep}</option>`).join('');
+      if (uniqueReps.includes(currentVal)) repSelect.value = currentVal;
+
+      // Filter Admin Logs
+      const searchVal = (document.getElementById('admin-search').value || '').toLowerCase();
+      const repVal = repSelect.value;
+      const dateVal = document.getElementById('admin-date-filter').value;
+
+      const filtered = state.logs.filter(log => {
+        const matchSearch = !searchVal ||
+          (log.clientName || '').toLowerCase().includes(searchVal) ||
+          (log.summary || '').toLowerCase().includes(searchVal) ||
+          (log.issues || '').toLowerCase().includes(searchVal) ||
+          (log.salesRepName || '').toLowerCase().includes(searchVal);
+        const matchRep = repVal === 'ALL' || log.salesRepName === repVal;
+        const matchDate = !dateVal || (log.consultationDate || '').startsWith(dateVal);
+        return matchSearch && matchRep && matchDate;
+      });
+
+      const adminContainer = document.getElementById('admin-logs-list');
+      if (filtered.length === 0) {
+        adminContainer.innerHTML = `
+          <div class="bg-white rounded-2xl p-10 text-center border border-slate-200/80 text-slate-400">
+            조건에 일치하는 상담일지가 없습니다.
+          </div>`;
+      } else {
+        adminContainer.innerHTML = filtered.map(log => createLogCardHTML(log, true)).join('');
+      }
+    }
+
+    function createLogCardHTML(log, showRepBadge) {
+      const hasAudio = Boolean(log.audioUrl);
+      return `
+        <div onclick="openDetailModal('${log.id}')" class="bg-white hover:border-emerald-400 rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-xs transition cursor-pointer space-y-3">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                ${showRepBadge ? `<span class="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 font-bold text-xs rounded-lg">${escapeHTML(log.salesRepName)}</span>` : ''}
+                <span class="text-xs text-slate-400 font-medium">${escapeHTML(log.consultationDate)}</span>
+                ${hasAudio ? `<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full"><i data-lucide="volume-2" class="w-3 h-3"></i>음성보관</span>` : ''}
+              </div>
+              <h3 class="text-base font-bold text-slate-900 mt-1">${escapeHTML(log.clientName)}</h3>
+            </div>
+            <span class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">
+              다음방문: ${escapeHTML(log.nextVisitDate || '미정')}
+            </span>
+          </div>
+
+          <div class="text-xs text-slate-700 bg-slate-50 p-3 rounded-xl whitespace-pre-line leading-relaxed">
+            ${escapeHTML(log.summary)}
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
+            <div class="flex items-start gap-1.5 text-amber-800 bg-amber-50/70 px-3 py-2 rounded-xl">
+              <span class="font-bold shrink-0">이슈:</span>
+              <span class="line-clamp-2">${escapeHTML(log.issues)}</span>
+            </div>
+            <div class="flex items-start gap-1.5 text-indigo-900 bg-indigo-50/70 px-3 py-2 rounded-xl">
+              <span class="font-bold shrink-0">액션:</span>
+              <span class="line-clamp-2">${escapeHTML(log.actionPlan)}</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // -------------------- DETAIL MODAL & EDITING --------------------
+    window.openDetailModal = (id) => {
+      const log = state.logs.find(l => l.id === id);
+      if (!log) return;
+      state.selectedLogId = id;
+
+      document.getElementById('modal-title').textContent = log.clientName;
+      document.getElementById('edit-date').value = log.consultationDate || '';
+      document.getElementById('edit-rep').value = log.salesRepName || '';
+      document.getElementById('edit-client').value = log.clientName || '';
+      document.getElementById('edit-next-visit').value = log.nextVisitDate || '';
+      document.getElementById('edit-summary').value = log.summary || '';
+      document.getElementById('edit-issues').value = log.issues || '';
+      document.getElementById('edit-action').value = log.actionPlan || '';
+      document.getElementById('modal-transcript').textContent = log.transcript || '원문 텍스트가 없습니다.';
+
+      const player = document.getElementById('modal-audio-player');
+      const noAudioMsg = document.getElementById('modal-no-audio-msg');
+      if (log.audioUrl) {
+        player.src = log.audioUrl;
+        player.classList.remove('hidden');
+        noAudioMsg.classList.add('hidden');
+      } else {
+        player.pause();
+        player.src = '';
+        player.classList.add('hidden');
+        noAudioMsg.classList.remove('hidden');
+      }
+
+      document.getElementById('detail-modal').classList.remove('hidden');
+      lucide.createIcons();
+    };
+
+    window.closeDetailModal = () => {
+      const player = document.getElementById('modal-audio-player');
+      player.pause();
+      document.getElementById('detail-modal').classList.add('hidden');
+      state.selectedLogId = null;
+    };
+
+    window.saveEditedLog = async () => {
+      const idx = state.logs.findIndex(l => l.id === state.selectedLogId);
+      if (idx === -1) return;
+
+      const updatedFields = {
+        consultationDate: document.getElementById('edit-date').value.trim(),
+        salesRepName: document.getElementById('edit-rep').value.trim(),
+        clientName: document.getElementById('edit-client').value.trim(),
+        nextVisitDate: document.getElementById('edit-next-visit').value.trim(),
+        summary: document.getElementById('edit-summary').value.trim(),
+        issues: document.getElementById('edit-issues').value.trim(),
+        actionPlan: document.getElementById('edit-action').value.trim()
+      };
+
+      state.logs[idx] = { ...state.logs[idx], ...updatedFields };
+
+      if (!state.isDemo && state.firebaseReady && state.db) {
+        await updateDoc(doc(state.db, 'consultations', state.selectedLogId), updatedFields);
+      } else {
+        localStorage.setItem('sandol_demo_logs', JSON.stringify(state.logs));
+      }
+
+      closeDetailModal();
+      renderLogs();
+      showToast('상담일지 수정사항이 반영되었습니다.', 'success');
+    };
+
+    window.deleteCurrentLog = async () => {
+      if (!state.selectedLogId) return;
+      const targetId = state.selectedLogId;
+
+      state.logs = state.logs.filter(l => l.id !== targetId);
+      if (!state.isDemo && state.firebaseReady && state.db) {
+        await deleteDoc(doc(state.db, 'consultations', targetId));
+      } else {
+        localStorage.setItem('sandol_demo_logs', JSON.stringify(state.logs));
+      }
+
+      closeDetailModal();
+      renderLogs();
+      showToast('상담일지가 삭제되었습니다.', 'info');
+    };
+
+    // -------------------- EXCEL (CSV) EXPORT --------------------
+    window.exportToCSV = () => {
+      if (state.logs.length === 0) {
+        showToast('내보낼 상담일지 데이터가 없습니다.', 'info');
+        return;
+      }
+
+      const headers = ['상담일시', '영업사원명', '거래처명', '상담 핵심 요약', '주요 이슈 및 요구사항', '향후 액션플랜', '다음 방문 예정일', '원본음성링크'];
+      const rows = state.logs.map(l => [
+        l.consultationDate,
+        l.salesRepName,
+        l.clientName,
+        (l.summary || '').replace(/\n/g, ' '),
+        (l.issues || '').replace(/\n/g, ' '),
+        (l.actionPlan || '').replace(/\n/g, ' '),
+        l.nextVisitDate,
+        l.audioUrl || '미첨부'
+      ].map(v => `"${String(v || '').replace(/"/g, '""')}"`).join(','));
+
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `영업상담일지_통합내역_${formatNowDateTime().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      showToast('엑셀(CSV) 파일이 다운로드되었습니다.', 'success');
+    };
+
+    // -------------------- HELPERS --------------------
+    function formatNowDateTime() {
+      const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      const hh = String(now.getHours()).padStart(2, '0');
+      const min = String(now.getMinutes()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
+    }
+
+    function escapeHTML(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    window.dismissPwaBanner = () => {
+      document.getElementById('pwa-banner').classList.add('hidden');
+    };
+
+    window.showToast = (message, type = 'info') => {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'bg-slate-900 text-white border-emerald-500',
+        error: 'bg-rose-950 text-white border-rose-500',
+        info: 'bg-slate-800 text-white border-indigo-400'
+      };
+      toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border-l-4 text-xs font-medium flex items-center justify-between gap-2 transition-all ${colors[type] || colors.info}`;
+      toast.innerHTML = `<span>${escapeHTML(message)}</span>`;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 300);
+      }, 3500);
+    };
+  </script>
+</body>
+</html>
